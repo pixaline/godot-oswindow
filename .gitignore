@@ -1,0 +1,8 @@
+*.o
+*.obj
+*.os
+*.gen.*
+*.pyc
+__pycache__/
+.sconsign*.dblite
+.DS_Store

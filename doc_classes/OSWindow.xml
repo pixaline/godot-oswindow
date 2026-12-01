@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="OSWindow" inherits="Viewport" version="3.5">
+	<brief_description>
+		A [Viewport] shown in its own operating-system window.
+	</brief_description>
+	<description>
+		Everything placed under an [OSWindow] is rendered into its viewport and shown in a separate native window, which can be borderless, transparent, always-on-top and/or unfocusable. GUI input in that window is delivered to the [OSWindow]'s own viewport, so [Control]s inside it behave normally.
+		Native windows are supported on Windows, macOS and Linux (X11/XWayland) with the GLES3 or GLES2 renderer and a single-threaded [code]rendering/threads/thread_model[/code]. Elsewhere, or when [member allow_embedded_fallback] is [code]true[/code] and the native window can't be created, the window is drawn on top of the main game window instead ("embedded" mode). Check [method get_mode] to see which one you got.
+		For transparent windows, enable [code]display/window/per_pixel_transparency/allowed[/code] in the Project Settings and keep [member Viewport.transparent_bg] on (setting [member transparent] does this). On Linux a compositing window manager is required.
+		Coordinates ([member window_position] and [member Viewport.size]) are the window's client area in screen pixels, using the same convention as [member OS.window_position].
+		Native windows are never created in the editor.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_display_scale" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the DPI scale of the screen the window is on (e.g. [code]2.0[/code] on Retina displays).
+			</description>
+		</method>
+		<method name="get_flag" qualifiers="const">
+			<return type="bool" />
+			<argument index="0" name="flag" type="int" enum="OSWindow.Flag" />
+			<description>
+				Returns the value of a window flag.
+			</description>
+		</method>
+		<method name="get_mode" qualifiers="const">
+			<return type="int" enum="OSWindow.Mode" />
+			<description>
+				Returns how the window is currently presented. Windows are created one idle frame after entering the tree, so this is [constant MODE_NONE] until then.
+			</description>
+		</method>
+		<method name="grab_focus">
+			<description>
+				Gives keyboard focus to the window. Does nothing if [member unfocusable] is [code]true[/code]. Showing a window never takes focus by itself.
+			</description>
+		</method>
+		<method name="has_focus" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the window has keyboard focus.
+			</description>
+		</method>
+		<method name="is_native" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the window is a real OS window ([constant MODE_NATIVE]).
+			</description>
+		</method>
+		<method name="is_native_supported" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if native windows can be created in the current configuration.
+			</description>
+		</method>
+		<method name="set_flag">
+			<return type="void" />
+			<argument index="0" name="flag" type="int" enum="OSWindow.Flag" />
+			<argument index="1" name="enabled" type="bool" />
+			<description>
+				Sets a window flag. Flags can be changed at any time, but some window managers only honor certain ones when the window is first shown.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="allow_embedded_fallback" type="bool" setter="set_allow_embedded_fallback" getter="is_embedded_fallback_allowed" default="true">
+			If [code]true[/code], the window is drawn inside the main window when a native window can't be created. If [code]false[/code], nothing is shown in that case.
+		</member>
+		<member name="always_on_top" type="bool" setter="set_flag" getter="get_flag" default="false">
+			Keeps the window above other, non-topmost windows.
+		</member>
+		<member name="borderless" type="bool" setter="set_flag" getter="get_flag" default="false">
+			Removes the title bar and frame.
+		</member>
+		<member name="resizable" type="bool" setter="set_flag" getter="get_flag" default="true">
+			Lets the user resize the window by its frame. Has no visible effect on borderless windows.
+		</member>
+		<member name="skip_taskbar" type="bool" setter="set_flag" getter="get_flag" default="false">
+			Hides the window from the taskbar/pager (Windows, X11). Ignored on macOS.
+		</member>
+		<member name="title" type="String" setter="set_title" getter="get_title" default="&quot;&quot;">
+			Title shown in the title bar and taskbar.
+		</member>
+		<member name="transient" type="bool" setter="set_flag" getter="get_flag" default="true">
+			Ties the window to the main game window: it stays above it and has no taskbar entry of its own (Windows, X11). Ignored on macOS.
+		</member>
+		<member name="transparent" type="bool" setter="set_flag" getter="get_flag" default="false">
+			Uses per-pixel transparency: pixels with zero alpha show the desktop. Also sets [member Viewport.transparent_bg]. Clicks on transparent pixels are still received by the window.
+		</member>
+		<member name="unfocusable" type="bool" setter="set_flag" getter="get_flag" default="false">
+			The window never takes keyboard focus or activates, but still receives mouse input. Useful for overlays and chat bubbles.
+		</member>
+		<member name="visible" type="bool" setter="set_visible" getter="is_visible" default="true">
+			Shows or hides the window.
+		</member>
+		<member name="window_position" type="Vector2" setter="set_window_position" getter="get_window_position" default="Vector2( 100, 100 )">
+			Position of the window's client area on screen, in pixels.
+		</member>
+	</members>
+	<signals>
+		<signal name="close_requested">
+			<description>
+				Emitted when the user tries to close the window (close button, Alt+F4, Cmd+W...). The window is not closed automatically; hide it or free the node.
+			</description>
+		</signal>
+		<signal name="display_scale_changed">
+			<argument index="0" name="scale" type="float" />
+			<description>
+				Emitted when the window moves to a screen with a different DPI scale.
+			</description>
+		</signal>
+		<signal name="focus_entered">
+			<description>
+				Emitted when the window gains keyboard focus.
+			</description>
+		</signal>
+		<signal name="focus_exited">
+			<description>
+				Emitted when the window loses keyboard focus.
+			</description>
+		</signal>
+		<signal name="mouse_entered">
+			<description>
+				Emitted when the mouse cursor enters the window.
+			</description>
+		</signal>
+		<signal name="mouse_exited">
+			<description>
+				Emitted when the mouse cursor leaves the window.
+			</description>
+		</signal>
+		<signal name="window_moved">
+			<argument index="0" name="position" type="Vector2" />
+			<description>
+				Emitted when the window is moved by the user or the window manager.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="FLAG_BORDERLESS" value="0" enum="Flag">
+		</constant>
+		<constant name="FLAG_TRANSPARENT" value="1" enum="Flag">
+		</constant>
+		<constant name="FLAG_ALWAYS_ON_TOP" value="2" enum="Flag">
+		</constant>
+		<constant name="FLAG_UNFOCUSABLE" value="3" enum="Flag">
+		</constant>
+		<constant name="FLAG_RESIZABLE" value="4" enum="Flag">
+		</constant>
+		<constant name="FLAG_TRANSIENT" value="5" enum="Flag">
+		</constant>
+		<constant name="FLAG_SKIP_TASKBAR" value="6" enum="Flag">
+		</constant>
+		<constant name="FLAG_MAX" value="7" enum="Flag">
+		</constant>
+		<constant name="MODE_NONE" value="0" enum="Mode">
+			Not created: not in the tree yet, running in the editor, or no native window and [member allow_embedded_fallback] is off.
+		</constant>
+		<constant name="MODE_NATIVE" value="1" enum="Mode">
+			Shown as a real OS window.
+		</constant>
+		<constant name="MODE_EMBEDDED" value="2" enum="Mode">
+			Drawn on top of the main game window.
+		</constant>
+	</constants>
+</class>

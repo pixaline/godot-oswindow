@@ -1,0 +1,27 @@
+#!/usr/bin/env python
+
+Import("env")
+Import("env_modules")
+
+env_os_window = env_modules.Clone()
+
+sources = [
+    "register_types.cpp",
+    "os_window.cpp",
+    "os_window_server.cpp",
+    "os_window_embed.cpp",
+]
+
+platform = env["platform"]
+
+if platform == "windows":
+    sources += ["gl_presenter.cpp", "platform/native_window_windows.cpp"]
+elif platform == "x11":
+    sources += ["gl_presenter.cpp", "platform/native_window_x11.cpp"]
+elif platform == "osx":
+    sources += ["gl_presenter.cpp", "platform/native_window_osx.mm"]
+else:
+    # Android, iOS, HTML5, server...: embedded fallback only.
+    sources += ["platform/native_window_dummy.cpp"]
+
+env_os_window.add_source_files(env.modules_sources, sources)
