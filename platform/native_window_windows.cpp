@@ -31,6 +31,7 @@
 typedef BOOL(WINAPI *PFN_OSW_wglSwapIntervalEXT)(int);
 typedef int(WINAPI *PFN_OSW_wglGetSwapIntervalEXT)(void);
 typedef UINT(WINAPI *PFN_OSW_GetDpiForWindow)(HWND);
+typedef HRESULT(WINAPI *PFN_OSW_DwmEnableBlurBehindWindow)(HWND, const DWM_BLURBEHIND *);
 
 static const wchar_t *OSW_WINDOW_CLASS = L"GodotOSWindow";
 static bool osw_class_registered = false;
@@ -41,6 +42,22 @@ static bool osw_wgl_loaded = false;
 
 static PFN_OSW_GetDpiForWindow osw_GetDpiForWindow = nullptr;
 static bool osw_user32_loaded = false;
+
+// dwmapi.dll doesn't exist before Vista; load it at runtime so XP builds
+// link and run (transparent windows are simply opaque there).
+static PFN_OSW_DwmEnableBlurBehindWindow osw_DwmEnableBlurBehindWindow = nullptr;
+static bool osw_dwmapi_loaded = false;
+
+static void _osw_load_dwmapi() {
+	if (osw_dwmapi_loaded) {
+		return;
+	}
+	osw_dwmapi_loaded = true;
+	HMODULE dwmapi = LoadLibraryW(L"dwmapi.dll");
+	if (dwmapi) {
+		osw_DwmEnableBlurBehindWindow = (PFN_OSW_DwmEnableBlurBehindWindow)(void *)GetProcAddress(dwmapi, "DwmEnableBlurBehindWindow");
+	}
+}
 
 static void _osw_load_wgl() {
 	// Needs a current context; only called from save_host_context().
@@ -118,6 +135,13 @@ public:
 	}
 
 	void _apply_transparency() {
+		_osw_load_dwmapi();
+		if (!osw_DwmEnableBlurBehindWindow) {
+			if (flags.transparent) {
+				WARN_PRINT_ONCE("OSWindow: per-pixel transparency needs Windows Vista or later (DWM).");
+			}
+			return;
+		}
 		const bool want = flags.transparent && alpha_available;
 		DWM_BLURBEHIND bb;
 		ZeroMemory(&bb, sizeof(bb));
@@ -125,7 +149,7 @@ public:
 		bb.dwFlags = DWM_BB_ENABLE | DWM_BB_BLURREGION;
 		bb.hRgnBlur = rgn;
 		bb.fEnable = want ? TRUE : FALSE;
-		DwmEnableBlurBehindWindow(hwnd, &bb);
+		osw_DwmEnableBlurBehindWindow(hwnd, &bb);
 		DeleteObject(rgn);
 	}
 

@@ -21,8 +21,72 @@
 #include "core/project_settings.h"
 
 #import <AppKit/AppKit.h>
+#include <AvailabilityMacros.h>
 
 #include <math.h>
+
+/* ---------------------------------------------------------------------- */
+/* 10.5+ compatibility                                                     */
+/* Builds against SDKs back to 10.5 (and with GCC's Objective-C++, which   */
+/* has no fast enumeration). Newer APIs are declared here when the SDK     */
+/* lacks them and are only called after a respondsToSelector: check.       */
+/* ---------------------------------------------------------------------- */
+
+// Numeric values are stable across SDKs; the names changed in 10.12.
+static const NSUInteger OSW_STYLE_BORDERLESS = 0;
+static const NSUInteger OSW_STYLE_TITLED = 1 << 0;
+static const NSUInteger OSW_STYLE_CLOSABLE = 1 << 1;
+static const NSUInteger OSW_STYLE_MINIATURIZABLE = 1 << 2;
+static const NSUInteger OSW_STYLE_RESIZABLE = 1 << 3;
+static const NSUInteger OSW_STYLE_NONACTIVATING = 1 << 7;
+
+static const NSUInteger OSW_EVENT_FLAGS_CHANGED = 12;
+
+static const NSUInteger OSW_MOD_CAPSLOCK = 1 << 16;
+static const NSUInteger OSW_MOD_SHIFT = 1 << 17;
+static const NSUInteger OSW_MOD_CONTROL = 1 << 18;
+static const NSUInteger OSW_MOD_OPTION = 1 << 19;
+static const NSUInteger OSW_MOD_COMMAND = 1 << 20;
+
+static const NSUInteger OSW_COLLECTION_FULLSCREEN_AUXILIARY = 1 << 8; // 10.7+
+
+#if MAC_OS_X_VERSION_MAX_ALLOWED >= 1060
+#define OSW_WINDOW_DELEGATE_PROTOCOL <NSWindowDelegate>
+#else
+#define OSW_WINDOW_DELEGATE_PROTOCOL // Informal protocol before 10.6.
+#endif
+
+#if MAC_OS_X_VERSION_MAX_ALLOWED < 1060
+@interface NSWindow (OSWCompat106)
+- (void)setStyleMask:(NSUInteger)styleMask;
+@end
+#endif
+
+#if MAC_OS_X_VERSION_MAX_ALLOWED < 1070
+@interface NSWindow (OSWCompat107)
+- (CGFloat)backingScaleFactor;
+@end
+@interface NSScreen (OSWCompat107)
+- (CGFloat)backingScaleFactor;
+@end
+@interface NSView (OSWCompat107)
+- (NSRect)convertRectToBacking:(NSRect)rect;
+- (void)setWantsBestResolutionOpenGLSurface:(BOOL)flag;
+@end
+#endif
+
+#if MAC_OS_X_VERSION_MAX_ALLOWED < 101000
+@interface NSOpenGLContext (OSWCompat1010)
+- (NSOpenGLPixelFormat *)pixelFormat;
+@end
+#endif
+
+static CGFloat _osw_screen_scale(NSScreen *p_screen) {
+	if ([p_screen respondsToSelector:@selector(backingScaleFactor)]) {
+		return [p_screen backingScaleFactor];
+	}
+	return 1.0;
+}
 
 class NativeWindowOSX;
 
@@ -40,8 +104,9 @@ static float _osw_max_scale() {
 		return 1.0f;
 	}
 	float scale = 1.0f;
-	for (NSScreen *screen in [NSScreen screens]) {
-		scale = fmax(scale, [screen backingScaleFactor]);
+	NSArray *screens = [NSScreen screens];
+	for (NSUInteger i = 0; i < [screens count]; i++) {
+		scale = fmax(scale, _osw_screen_scale([screens objectAtIndex:i]));
 	}
 	return scale;
 }
@@ -49,8 +114,9 @@ static float _osw_max_scale() {
 // Same as OS_OSX::get_screens_origin(): left-most x, top-most y, in scaled px.
 static Point2 _osw_screens_origin(float p_scale) {
 	Point2 origin;
-	for (NSScreen *screen in [NSScreen screens]) {
-		NSRect r = [screen frame];
+	NSArray *screens = [NSScreen screens];
+	for (NSUInteger i = 0; i < [screens count]; i++) {
+		NSRect r = [[screens objectAtIndex:i] frame];
 		Point2 p = Point2(r.origin.x, r.origin.y + r.size.height) * p_scale;
 		if (p.x < origin.x) {
 			origin.x = p.x;
@@ -65,15 +131,15 @@ static Point2 _osw_screens_origin(float p_scale) {
 static NSUInteger _osw_style_mask(const NativeWindowFlags &p_flags) {
 	NSUInteger mask;
 	if (p_flags.borderless) {
-		mask = NSWindowStyleMaskBorderless;
+		mask = OSW_STYLE_BORDERLESS;
 	} else {
-		mask = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable;
+		mask = OSW_STYLE_TITLED | OSW_STYLE_CLOSABLE | OSW_STYLE_MINIATURIZABLE;
 		if (p_flags.resizable) {
-			mask |= NSWindowStyleMaskResizable;
+			mask |= OSW_STYLE_RESIZABLE;
 		}
 	}
 	if (p_flags.no_focus) {
-		mask |= NSWindowStyleMaskNonactivatingPanel;
+		mask |= OSW_STYLE_NONACTIVATING;
 	}
 	return mask;
 }
@@ -119,7 +185,7 @@ static unsigned int _osw_translate_key(NSEvent *p_event) {
 		case 0x39: return KEY_CAPSLOCK;
 	}
 
-	if ([p_event type] == NSEventTypeFlagsChanged) {
+	if ([p_event type] == OSW_EVENT_FLAGS_CHANGED) {
 		return 0;
 	}
 
@@ -137,11 +203,11 @@ static unsigned int _osw_translate_key(NSEvent *p_event) {
 	return 0;
 }
 
-static void _osw_set_modifiers(Ref<InputEventWithModifiers> p_ev, NSEventModifierFlags p_flags) {
-	p_ev->set_shift((p_flags & NSEventModifierFlagShift) != 0);
-	p_ev->set_control((p_flags & NSEventModifierFlagControl) != 0);
-	p_ev->set_alt((p_flags & NSEventModifierFlagOption) != 0);
-	p_ev->set_metakey((p_flags & NSEventModifierFlagCommand) != 0);
+static void _osw_set_modifiers(Ref<InputEventWithModifiers> p_ev, NSUInteger p_flags) {
+	p_ev->set_shift((p_flags & OSW_MOD_SHIFT) != 0);
+	p_ev->set_control((p_flags & OSW_MOD_CONTROL) != 0);
+	p_ev->set_alt((p_flags & OSW_MOD_OPTION) != 0);
+	p_ev->set_metakey((p_flags & OSW_MOD_COMMAND) != 0);
 }
 
 /* ---------------------------------------------------------------------- */
@@ -170,7 +236,7 @@ static void _osw_set_modifiers(Ref<InputEventWithModifiers> p_ev, NSEventModifie
 }
 @end
 
-@interface OSWDelegate : NSObject <NSWindowDelegate> {
+@interface OSWDelegate : NSObject OSW_WINDOW_DELEGATE_PROTOCOL {
 @public
 	NativeWindowOSX *owner;
 }
@@ -198,7 +264,7 @@ public:
 	bool has_last_mouse_pos = false;
 
 	float backing_scale() const {
-		if (!_osw_hidpi_allowed() || !window) {
+		if (!_osw_hidpi_allowed() || !window || ![window respondsToSelector:@selector(backingScaleFactor)]) {
 			return 1.0f;
 		}
 		return [window backingScaleFactor];
@@ -210,10 +276,13 @@ public:
 		[window setBackgroundColor:t ? [NSColor clearColor] : [NSColor windowBackgroundColor]];
 		[window setHasShadow:t ? NO : YES];
 		GLint opacity = t ? 0 : 1;
-		[context setValues:&opacity forParameter:NSOpenGLContextParameterSurfaceOpacity];
+		[context setValues:&opacity forParameter:NSOpenGLCPSurfaceOpacity];
 
 		[window setLevel:flags.always_on_top ? NSFloatingWindowLevel : NSNormalWindowLevel];
-		[window setCollectionBehavior:NSWindowCollectionBehaviorFullScreenAuxiliary];
+		// Full-screen Spaces exist from 10.7 (toggleFullScreen: is a 10.7 API).
+		if ([window respondsToSelector:@selector(toggleFullScreen:)]) {
+			[window setCollectionBehavior:OSW_COLLECTION_FULLSCREEN_AUXILIARY];
+		}
 		window->osw_can_become_key = flags.no_focus ? NO : YES;
 		context_needs_update = true;
 	}
@@ -260,14 +329,11 @@ public:
 	}
 
 	void scroll(NSEvent *p_event) {
-		double dx = [p_event scrollingDeltaX];
-		double dy = [p_event scrollingDeltaY];
-		if ([p_event hasPreciseScrollingDeltas]) { // Same scaling as OS_OSX.
-			dx *= 0.03;
-			dy *= 0.03;
-		}
+		// Same as OS_OSX::scrollWheel in this fork: deltaX/Y * 0.3 on all versions.
+		double dx = [p_event deltaX] * 0.3;
+		double dy = [p_event deltaY] * 0.3;
 		Point2 pos = event_pos(p_event);
-		NSEventModifierFlags mods = [p_event modifierFlags];
+		NSUInteger mods = [p_event modifierFlags];
 
 		struct Axis {
 			double delta;
@@ -319,18 +385,18 @@ public:
 	}
 
 	void flags_changed(NSEvent *p_event) {
-		NSEventModifierFlags f = [p_event modifierFlags];
+		NSUInteger f = [p_event modifierFlags];
 		bool pressed = false;
 		switch ([p_event keyCode]) {
 			case 0x38:
-			case 0x3C: pressed = (f & NSEventModifierFlagShift) != 0; break;
+			case 0x3C: pressed = (f & OSW_MOD_SHIFT) != 0; break;
 			case 0x3B:
-			case 0x3E: pressed = (f & NSEventModifierFlagControl) != 0; break;
+			case 0x3E: pressed = (f & OSW_MOD_CONTROL) != 0; break;
 			case 0x3A:
-			case 0x3D: pressed = (f & NSEventModifierFlagOption) != 0; break;
+			case 0x3D: pressed = (f & OSW_MOD_OPTION) != 0; break;
 			case 0x37:
-			case 0x36: pressed = (f & NSEventModifierFlagCommand) != 0; break;
-			case 0x39: pressed = (f & NSEventModifierFlagCapsLock) != 0; break;
+			case 0x36: pressed = (f & OSW_MOD_COMMAND) != 0; break;
+			case 0x39: pressed = (f & OSW_MOD_CAPSLOCK) != 0; break;
 			default: return;
 		}
 		key(p_event, pressed);
@@ -360,9 +426,9 @@ public:
 	}
 
 	virtual Size2 get_surface_size() const {
-		NSRect r = [view convertRectToBacking:[view bounds]];
-		if (!_osw_hidpi_allowed()) {
-			r = [view bounds];
+		NSRect r = [view bounds];
+		if (_osw_hidpi_allowed() && [view respondsToSelector:@selector(convertRectToBacking:)]) {
+			r = [view convertRectToBacking:r];
 		}
 		return Size2(r.size.width, r.size.height);
 	}
@@ -403,7 +469,9 @@ public:
 	virtual void set_flags(const NativeWindowFlags &p_flags) {
 		Point2 pos = get_position();
 		flags = p_flags;
-		[window setStyleMask:_osw_style_mask(flags)];
+		if ([window respondsToSelector:@selector(setStyleMask:)]) { // 10.6+; fixed at creation before.
+			[window setStyleMask:_osw_style_mask(flags)];
+		}
 		apply_appearance();
 		set_position(pos); // Style changes move the content area.
 	}
@@ -640,12 +708,36 @@ NativeWindow *NativeWindow::create(NativeWindowListener *p_listener, const Strin
 	NSOpenGLContext *host = [NSOpenGLContext currentContext];
 	ERR_FAIL_COND_V_MSG(host == nil, nullptr, "OSWindow: Godot's GL context is not current.");
 
-	NSOpenGLPixelFormat *pf = [host pixelFormat];
+	NSOpenGLPixelFormat *pf = nil;
+	if ([host respondsToSelector:@selector(pixelFormat)]) { // 10.10+
+		pf = [host pixelFormat];
+	} else {
+		// Older systems can't query it: request exactly what OS_OSX::initialize()
+		// requests for the main context, so sharing is guaranteed to be compatible.
+		// (ColorSize 32 already includes alpha, which transparency relies on.)
+		NSOpenGLPixelFormatAttribute attrs[12];
+		int n = 0;
+		attrs[n++] = NSOpenGLPFADoubleBuffer;
+		attrs[n++] = NSOpenGLPFAClosestPolicy;
+#ifdef MAC_OS_X_10_7_FEATURES
+		attrs[n++] = NSOpenGLPFAOpenGLProfile;
+		attrs[n++] = (NSOpenGLPixelFormatAttribute)NSOpenGLProfileVersionLegacy;
+#endif
+		attrs[n++] = NSOpenGLPFAColorSize;
+		attrs[n++] = 32;
+		attrs[n++] = NSOpenGLPFADepthSize;
+		attrs[n++] = 24;
+		attrs[n++] = NSOpenGLPFAStencilSize;
+		attrs[n++] = 8;
+		attrs[n++] = 0;
+		pf = [[[NSOpenGLPixelFormat alloc] initWithAttributes:attrs] autorelease];
+	}
+	ERR_FAIL_COND_V_MSG(pf == nil, nullptr, "OSWindow: no usable pixel format.");
 	NSOpenGLContext *ctx = [[NSOpenGLContext alloc] initWithFormat:pf shareContext:host];
 	ERR_FAIL_COND_V_MSG(ctx == nil, nullptr, "OSWindow: can't create a GL context shared with Godot's.");
 
 	GLint zero = 0;
-	[ctx setValues:&zero forParameter:NSOpenGLContextParameterSwapInterval];
+	[ctx setValues:&zero forParameter:NSOpenGLCPSwapInterval];
 
 	NativeWindowOSX *w = memnew(NativeWindowOSX);
 	w->context = ctx;
@@ -668,7 +760,7 @@ NativeWindow *NativeWindow::create(NativeWindowListener *p_listener, const Strin
 	w->view = [[OSWView alloc] initWithFrame:content];
 	w->view->owner = w;
 	w->view->tracking_area = nil;
-	if (_osw_hidpi_allowed()) {
+	if (_osw_hidpi_allowed() && [w->view respondsToSelector:@selector(setWantsBestResolutionOpenGLSurface:)]) {
 		[w->view setWantsBestResolutionOpenGLSurface:YES];
 	}
 	[w->window setContentView:w->view];
